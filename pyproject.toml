@@ -1,0 +1,39 @@
+[project]
+name = "glitch-strategy"
+version = "0.1.0"
+description = "Demo paper-trading strategies for the glitch dashboard"
+requires-python = ">=3.12,<3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "glitch",
+    "pytest==9.0.3",
+    "ruff==0.13.0",
+    "mypy==1.18.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+# Builds core's native extension from source, so tests need a Rust toolchain.
+glitch = { git = "https://github.com/glitch-trading/glitch", subdirectory = "python", branch = "main" }
+
+[tool.pytest.ini_options]
+testpaths = ["strategies", "load_test.py"]
+pythonpath = ["."]
+python_files = ["*_test.py"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["strategies", "load.py", "load_test.py"]

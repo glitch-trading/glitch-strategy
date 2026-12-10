@@ -1,0 +1,111 @@
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from load import Api, LoadError, load, strategy_files
+
+
+class CoreServer(ThreadingHTTPServer):
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), FakeCore)
+        self.strategies: dict[str, dict[str, Any]] = {}
+        self.status: int | None = None
+
+
+class FakeCore(BaseHTTPRequestHandler):
+    """Mimics the /api/strategies contract and its Host/Origin/Content-Type checks."""
+
+    @property
+    def core(self) -> CoreServer:
+        return cast(CoreServer, self.server)
+
+    def reply(self, code: int, body: object) -> None:
+        payload = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self) -> None:
+        if self.core.status is not None:
+            return self.reply(self.core.status, {"error": "refused"})
+        store = self.core.strategies
+        if self.path == "/api/strategies":
+            listing = [{k: v for k, v in entry.items() if k != "source"} for entry in store.values()]
+            return self.reply(200, {"strategies": listing})
+        return self.reply(200, store[self.path.rsplit("/", 1)[1]])
+
+    def write(self) -> dict[str, Any] | None:
+        host = self.headers["Host"]
+        if self.headers["Origin"] != f"http://{host}" or self.headers["Content-Type"] != "application/json":
+            self.reply(403, {"error": "request not authorized"})
+            return None
+        body: dict[str, Any] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        return body
+
+    def do_POST(self) -> None:
+        body = self.write()
+        if body is not None:
+            store = self.core.strategies
+            entry = {"id": f"strategy-{len(store)}", "version": "v1" * 32, "read_only": False, **body}
+            store[entry["id"]] = entry
+            self.reply(201, entry)
+
+    def do_PUT(self) -> None:
+        body = self.write()
+        if body is not None:
+            entry = self.core.strategies[self.path.rsplit("/", 1)[1]]
+            entry.update(source=body["source"], version="v2" * 32)
+            self.reply(200, entry)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def server() -> Iterator[CoreServer]:
+    httpd = CoreServer()
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd
+    httpd.shutdown()
+
+
+def api(server: CoreServer) -> Api:
+    return Api(f"http://127.0.0.1:{server.server_address[1]}")
+
+
+def test_creates_then_skips_then_updates(server: CoreServer, tmp_path: Path) -> None:
+    source = tmp_path / "demo.py"
+    source.write_text("class Demo: ...\n")
+    load(api(server), [source])
+    load(api(server), [source])
+    source.write_text("class Demo: pass\n")
+    load(api(server), [source])
+    store = server.strategies
+    assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "class Demo: pass\n")]
+
+
+@pytest.mark.parametrize("status", [429, 451, 500])
+def test_stops_on_error_status(server: CoreServer, tmp_path: Path, status: int) -> None:
+    server.status = status
+    (tmp_path / "demo.py").write_text("class Demo: ...\n")
+    with pytest.raises(LoadError, match=f"HTTP {status}"):
+        load(api(server), [tmp_path / "demo.py"])
+
+
+def test_uploads_only_strategy_sources() -> None:
+    names = [path.name for path in strategy_files(Path(__file__).parent / "strategies")]
+    assert names == ["momentum.py", "rsi_reversion.py", "sma_crossover.py", "volatility_breakout.py"]
+
+
+@pytest.mark.parametrize("base", ["https://127.0.0.1:8080", "http://127.0.0.1:8080/api", "127.0.0.1:8080"])
+def test_rejects_malformed_api_url(base: str) -> None:
+    with pytest.raises(LoadError):
+        Api(base)
