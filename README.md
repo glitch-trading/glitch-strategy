@@ -1,6 +1,6 @@
 # glitch-strategy
 
-Four demo strategies for the Strategies section of the [glitch](https://github.com/glitch-trading/glitch) dashboard, and a script that loads them into a running core server. Paper only. Nothing here signs, holds keys or submits orders.
+Four demo strategies for the Strategies section of the [glitch](https://github.com/glitch-trading/glitch-core) dashboard, and a script that loads them into a running core server. Paper only. Nothing here signs, holds keys or submits orders.
 
 | File | Rule | Params (defaults) |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Each strategy has a behaviour case on hand-written closes and a look-ahead check
 To test against a local core checkout instead of the pinned commit:
 
 ```sh
-uv venv && uv pip install ../glitch/python pytest==9.0.3 ruff==0.13.0 mypy==1.18.1
+uv venv && uv pip install ../glitch-core/python pytest==9.0.3 ruff==0.13.0 mypy==1.18.1
 .venv/bin/pytest
 ```
 

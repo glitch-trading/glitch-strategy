@@ -18,7 +18,7 @@ package = false
 
 [tool.uv.sources]
 # Builds core's native extension from source, so tests need a Rust toolchain.
-glitch = { git = "https://github.com/glitch-trading/glitch", subdirectory = "python", branch = "main" }
+glitch = { git = "https://github.com/glitch-trading/glitch-core", subdirectory = "python", branch = "main" }
 
 [tool.pytest.ini_options]
 testpaths = ["strategies", "load_test.py"]
