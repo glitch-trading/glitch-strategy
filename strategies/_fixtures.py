@@ -1,5 +1,3 @@
-"""Synthetic hourly candles for tests. load.py never uploads underscore modules."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -24,7 +22,6 @@ class Candle:
 
 
 def candles(closes: Sequence[Decimal | int | str]) -> tuple[Candle, ...]:
-    """One candle per close, opening at the prior close, with a 0.1% wick each side."""
     result = []
     prior = Decimal(closes[0])
     for index, raw in enumerate(closes):
@@ -37,7 +34,6 @@ def candles(closes: Sequence[Decimal | int | str]) -> tuple[Candle, ...]:
 
 
 def walk(count: int, seed: int) -> tuple[Candle, ...]:
-    """A seeded random walk with occasional large moves, so every strategy changes position."""
     rng = Random(seed)
     price = Decimal(100)
     closes = []
@@ -54,8 +50,6 @@ type Signal = Callable[[Batch], Sequence[int]]
 
 
 def check_causal(signal: Signal, rows: Sequence[Candle]) -> None:
-    """Fail if any signal changes when later candles are removed or altered."""
-
     def scale(candle: Candle) -> Candle:
         factor = Decimal("1.07")
         return replace(

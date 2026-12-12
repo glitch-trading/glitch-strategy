@@ -12,8 +12,6 @@ from .volatility_breakout import VolatilityBreakout
 type Signal = Callable[[Batch, Mapping[str, object] | None], object]
 
 BATCH = Batch(walk(60, seed=5), ())
-# Each strategy carries its own copy of the params guard, because the dashboard
-# stores one self-contained source file per strategy. So each copy gets tested.
 STRATEGIES: list[tuple[Signal, str]] = [
     (SmaCrossover().signal, "fast"),
     (RsiReversion().signal, "period"),

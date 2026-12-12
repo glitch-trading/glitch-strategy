@@ -21,8 +21,6 @@ jobs:
           version: "0.10.9"
           python-version: "3.12"
           enable-cache: true
-      # The glitch dev dependency builds core's native extension with maturin.
-      # rustup installs the toolchain pinned by core's rust-toolchain.toml.
       - name: Install dependencies
         run: uv sync --locked
       - name: Ruff

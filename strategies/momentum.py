@@ -1,5 +1,3 @@
-"""Time-series momentum: long after a 24-hour rise above 0.5%, short after a fall below -0.5%, else flat."""
-
 from __future__ import annotations
 
 from array import array
@@ -12,7 +10,6 @@ DEFAULTS = {"lookback_hours": 24, "threshold_bps": 50}
 
 
 def settings(params: Mapping[str, object] | None) -> dict[str, int]:
-    # The dashboard submits {} by default. A typo'd key must fail the trial, not run the defaults.
     values = dict(DEFAULTS)
     for key, value in (params or {}).items():
         if key not in DEFAULTS:
@@ -28,7 +25,6 @@ class Momentum:
         batch.validate_closes()
         config = settings(params)
         lookback = config["lookback_hours"]
-        # Returns inside the dead band stay flat so noise does not flip the position.
         threshold = Decimal(config["threshold_bps"]) / 10_000
         candles = batch.candles
         signals = array("b")

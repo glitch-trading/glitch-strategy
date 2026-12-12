@@ -1,5 +1,3 @@
-"""Long when the fast simple moving average of closes is above the slow one, short when below."""
-
 from __future__ import annotations
 
 from array import array
@@ -12,7 +10,6 @@ DEFAULTS = {"fast": 12, "slow": 48}
 
 
 def settings(params: Mapping[str, object] | None) -> dict[str, int]:
-    # The dashboard submits {} by default. A typo'd key must fail the trial, not run the defaults.
     values = dict(DEFAULTS)
     for key, value in (params or {}).items():
         if key not in DEFAULTS:
@@ -34,7 +31,6 @@ class SmaCrossover:
         signals = array("b")
         fast_sum = slow_sum = Decimal(0)
         for index, close in enumerate(closes):
-            # Rolling sums over closes[..=index]; Decimal addition of prices is exact.
             fast_sum += close
             slow_sum += close
             if index >= fast:

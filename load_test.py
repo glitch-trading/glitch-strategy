@@ -18,8 +18,6 @@ class CoreServer(ThreadingHTTPServer):
 
 
 class FakeCore(BaseHTTPRequestHandler):
-    """Mimics the /api/strategies contract and its Host/Origin/Content-Type checks."""
-
     @property
     def core(self) -> CoreServer:
         return cast(CoreServer, self.server)

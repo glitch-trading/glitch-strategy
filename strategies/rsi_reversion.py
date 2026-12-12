@@ -1,5 +1,3 @@
-"""Fade stretched moves: long below RSI 30, short above RSI 70, flat once RSI crosses 50."""
-
 from __future__ import annotations
 
 from array import array
@@ -13,7 +11,6 @@ MIDLINE = Decimal(50)
 
 
 def settings(params: Mapping[str, object] | None) -> dict[str, int]:
-    # The dashboard submits {} by default. A typo'd key must fail the trial, not run the defaults.
     values = dict(DEFAULTS)
     for key, value in (params or {}).items():
         if key not in DEFAULTS:
@@ -27,7 +24,6 @@ def settings(params: Mapping[str, object] | None) -> dict[str, int]:
 
 
 def rsi(gains: Decimal, losses: Decimal) -> Decimal:
-    """Cutler's RSI from summed gains and losses over the same window."""
     if gains + losses == 0:
         return MIDLINE
     return 100 * gains / (gains + losses)

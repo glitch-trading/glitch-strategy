@@ -1,10 +1,3 @@
-"""Upload strategies/*.py to a running glitch feeds server through its strategy API.
-
-Each file becomes one dashboard strategy named after the file stem. A strategy
-with the same name and source is skipped; changed source is saved as a new
-version. Uses only the standard library and sends no credentials.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -17,7 +10,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 STRATEGY_DIR = Path(__file__).resolve().parent / "strategies"
-# Server limit in crates/glitch-feeds/src/strategies.rs (MAX_SOURCE_BYTES).
 MAX_SOURCE_BYTES = 8 * 1024
 TIMEOUT_SECONDS = 15
 
@@ -27,7 +19,6 @@ class LoadError(RuntimeError):
 
 
 def strategy_files(directory: Path) -> list[Path]:
-    """Uploadable sources: skip packages, test files and underscore helpers."""
     files = sorted(
         path for path in directory.glob("*.py") if not path.name.startswith("_") and not path.stem.endswith("_test")
     )
@@ -97,7 +88,9 @@ def load(api: Api, files: list[Path]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description="Upload strategies/*.py to a running glitch feeds server through its strategy API."
+    )
     parser.add_argument("--api", default="http://127.0.0.1:8080", help="feeds server base URL")
     args = parser.parse_args()
     try:

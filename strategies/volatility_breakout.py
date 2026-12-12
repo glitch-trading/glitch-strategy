@@ -1,5 +1,3 @@
-"""Follow an hourly move larger than 1.5 average true ranges, then stay in it for a fixed number of hours."""
-
 from __future__ import annotations
 
 from array import array
@@ -13,7 +11,6 @@ MULTIPLE = Decimal("1.5")
 
 
 def settings(params: Mapping[str, object] | None) -> dict[str, int]:
-    # The dashboard submits {} by default. A typo'd key must fail the trial, not run the defaults.
     values = dict(DEFAULTS)
     for key, value in (params or {}).items():
         if key not in DEFAULTS:
@@ -30,7 +27,6 @@ class VolatilityBreakout:
         config = settings(params)
         window, hold = config["atr_hours"], config["hold_hours"]
         candles = batch.candles
-        # True range of candle i needs the close of candle i - 1, so index 0 has none.
         ranges = [Decimal(0)] + [
             max(bar.high, prior.close) - min(bar.low, prior.close)
             for prior, bar in zip(candles, candles[1:], strict=False)
@@ -41,7 +37,6 @@ class VolatilityBreakout:
             if index <= window:
                 signals.append(0)
                 continue
-            # The range of the breakout candle itself is excluded from its threshold.
             atr = sum(ranges[index - window : index], Decimal(0)) / window
             move = candle.close - candles[index - 1].close
             if position != 0:
