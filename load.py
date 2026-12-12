@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -30,11 +31,16 @@ def strategy_files(directory: Path) -> list[Path]:
 class Api:
     def __init__(self, base: str) -> None:
         parts = urlsplit(base)
-        if parts.scheme != "http" or not parts.hostname or parts.path not in ("", "/") or parts.query:
-            raise LoadError(f"--api must look like http://127.0.0.1:8080, got {base!r}")
-        # The server accepts writes only when Origin equals http://<Host> and Host is
-        # the exact address it bound, so --api must match the serve address.
-        self.origin = f"http://{parts.netloc}"
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/") or parts.query:
+            raise LoadError(f"--api must be an HTTP or HTTPS base URL, got {base!r}")
+        self.origin = f"{parts.scheme}://{parts.netloc.lower()}"
+        self.proxy_token = os.environ.get("GLITCH_FEEDS_PROXY_TOKEN")
+        if self.proxy_token and (
+            not self.proxy_token.isascii()
+            or not self.proxy_token.isprintable()
+            or self.proxy_token != self.proxy_token.strip()
+        ):
+            raise LoadError("GLITCH_FEEDS_PROXY_TOKEN must contain printable ASCII without surrounding whitespace")
 
     def call(self, method: str, path: str, body: dict[str, str] | None = None) -> Any:
         headers = {"Accept": "application/json"}
@@ -46,6 +52,8 @@ class Api:
             # Exact match required: a charset parameter gets HTTP 415.
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(self.origin + path, data=data, method=method, headers=headers)
+        if self.proxy_token:
+            request.add_unredirected_header("X-Glitch-Proxy-Token", self.proxy_token)
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 return json.load(response)
@@ -56,7 +64,7 @@ class Api:
             if failure.code == 451:
                 raise LoadError(f"{method} {path}: HTTP 451 geographically blocked, stopping: {detail}") from None
             if failure.code == 403:
-                detail += " (Host/Origin rejected: use the exact address the server bound, e.g. 127.0.0.1:8080)"
+                detail += " (check --api against the server's allowed Host/Origin and check GLITCH_FEEDS_PROXY_TOKEN)"
             raise LoadError(f"{method} {path}: HTTP {failure.code}: {detail}") from None
         except urllib.error.URLError as failure:
             raise LoadError(f"{method} {path}: cannot reach {self.origin}: {failure.reason}") from None
@@ -91,7 +99,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Upload strategies/*.py to a running glitch feeds server through its strategy API."
     )
-    parser.add_argument("--api", default="http://127.0.0.1:8080", help="feeds server base URL")
+    parser.add_argument(
+        "--api",
+        default="http://127.0.0.1:8080",
+        help="feeds server base URL (set GLITCH_FEEDS_PROXY_TOKEN in the environment when required)",
+    )
     args = parser.parse_args()
     try:
         load(Api(args.api), strategy_files(STRATEGY_DIR))
