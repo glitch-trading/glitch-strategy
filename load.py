@@ -29,39 +29,43 @@ def strategy_files(directory: Path) -> list[Path]:
     return files
 
 
-LOCAL_CONTEXT = {
-    "from ._context import Decimal, Mapping, batch, params, position, state, trigger",
-    "from ._context import Decimal, Mapping, batch, params, position, trigger",
-    "from ._context import Decimal, Mapping, batch, params, trigger",
-}
+def without_context_import(source: str, tree: ast.Module) -> str:
+    first = tree.body[0] if tree.body else None
+    if not (isinstance(first, ast.ImportFrom) and first.level == 1 and first.module == "_context"):
+        return source
+    last_line = first.end_lineno
+    if last_line is None or (len(tree.body) > 1 and tree.body[1].lineno <= last_line):
+        return source
+    return "".join(source.splitlines(keepends=True)[last_line:]).lstrip("\n")
+
+
+def is_call(node: ast.AST, name: str) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
+
+
+def check_declarations(path: Path, tree: ast.Module) -> None:
+    body = list(tree.body)
+    if not body or not isinstance(body[0], ast.Expr) or not is_call(body[0].value, "trigger"):
+        raise LoadError(f"{path.name} must start with one trigger")
+    body.pop(0)
+    while body and isinstance(body[0], ast.Expr) and is_call(body[0].value, "risk"):
+        body.pop(0)
+    if any(is_call(node, "trigger") or is_call(node, "risk") for statement in body for node in ast.walk(statement)):
+        raise LoadError(f"{path.name} must use one trigger followed by optional risk limits")
 
 
 def strategy_source(path: Path) -> str:
     source = path.read_text(encoding="utf-8")
     if len(source.encode()) > MAX_SOURCE_BYTES:
         raise LoadError(f"{path.name} is over the {MAX_SOURCE_BYTES}-byte server limit")
-    header, _, body = source.partition("\n")
-    if header in LOCAL_CONTEXT:
-        source = body.lstrip("\n")
     try:
+        source = without_context_import(source, ast.parse(source))
         tree = ast.parse(source)
     except SyntaxError as exc:
         raise LoadError(f"{path.name} line {exc.lineno}: {exc.msg}") from exc
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise LoadError(f"{path.name} must use only the preloaded strategy context")
-    triggers = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "trigger"
-    ]
-    if len(triggers) != 1 or not isinstance(tree.body[0], ast.Expr) or tree.body[0].value is not triggers[0]:
-        raise LoadError(f"{path.name} must start with one trigger")
-    if not any(
-        isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == "target" for target in node.targets)
-        for node in tree.body
-    ):
-        raise LoadError(f"{path.name} must assign target at the top level")
+    check_declarations(path, tree)
     return source
 
 
@@ -108,21 +112,21 @@ class Api:
 
 
 def load(api: Api, files: list[Path]) -> None:
+    sources = [(path.stem, strategy_source(path)) for path in files]
     listing = api.call("GET", "/api/strategies")["strategies"]
     existing: dict[str, dict[str, Any]] = {}
     for entry in listing:
         if entry["name"] in existing:
             raise LoadError(f"two dashboard strategies are named {entry['name']!r}; delete one, then rerun")
         existing[entry["name"]] = entry
-    for path in files:
-        name, source = path.stem, strategy_source(path)
+    for name, source in sources:
         current = existing.get(name)
         if current is None:
             created = api.call("POST", "/api/strategies", {"name": name, "source": source})
             print(f"created  {name:<22} {created['id']}  {created['version'][:12]}")
             continue
         if current["read_only"]:
-            raise LoadError(f"{name!r} is a read-only starter strategy; rename {path.name}")
+            raise LoadError(f"{name!r} is a read-only starter strategy; rename {name}.py")
         if api.call("GET", f"/api/strategies/{current['id']}")["source"] == source:
             print(f"skipped  {name:<22} {current['id']}  {current['version'][:12]}  unchanged")
             continue

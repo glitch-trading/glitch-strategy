@@ -156,18 +156,73 @@ def test_rejects_malformed_api_url(base: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "message"),
     [
-        "trigger('candle', '1h')",
-        "target = 1",
-        "def run(:",
-        "class Demo: pass",
-        "trigger('candle', '1h')\ntarget = 0\nif False: import os",
-        "def run(): pass\ndef run(): pass",
+        ("target = 1", "must start with one trigger"),
+        ("target = 1\ntrigger('candle', '1h')", "must start with one trigger"),
+        ("x = 1\ntrigger('candle', '1h')\ntarget = 0", "must start with one trigger"),
+        ("trigger('candle', '1h')\ntrigger('candle', '1h')\ntarget = 0", "one trigger followed by optional risk"),
+        ("trigger('candle', '1h')\ntarget = 0\nrisk('max_hold', 1)", "one trigger followed by optional risk"),
+        ("trigger('candle', '1h')\nrisk('max_hold', 1)\ntrigger('candle', '1h')", "one trigger followed by optional"),
+        ("def run(:", "demo.py line 1"),
+        ("class Demo: pass", "must start with one trigger"),
+        ("trigger('candle', '1h')\ntarget = 0\nif False: import os", "preloaded strategy context"),
+        ("import os\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from . import x\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger\nfrom os import path\ntrigger('candle', '1h')", "preloaded strategy context"),
+        ("trigger('candle', '1h')\nfrom ._context import state\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger; trigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("x" * 9000, "byte server limit"),
     ],
 )
-def test_invalid_strategy_source(tmp_path: Path, source: str) -> None:
+def test_invalid_strategy_source(tmp_path: Path, source: str, message: str) -> None:
     path = tmp_path / "demo.py"
     path.write_text(source)
-    with pytest.raises(LoadError):
+    with pytest.raises(LoadError, match=message):
         strategy_source(path)
+
+
+BODY = "trigger('candle', '1h')\ntarget = 0\n"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from ._context import Decimal, Mapping, batch, params, position, state, trigger",
+        "from ._context import Decimal, Mapping, batch, params, position, trigger",
+        "from ._context import Decimal, Mapping, batch, params, trigger",
+        "from ._context import trigger, params, Decimal",
+        "from ._context import trigger ",
+        "from ._context import (\n    Decimal,\n    trigger,\n)",
+        "from ._context import trigger, risk",
+    ],
+)
+def test_strips_the_local_context_import(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(f"{header}\n\n{BODY}")
+    assert strategy_source(path) == BODY
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        BODY,
+        "trigger('candle', '1h')\nrisk('stop_loss', 5)\nrisk('max_hold', 24)\ntarget = 0\n",
+        "trigger('candle', '1h')\ntarget: int = 0\n",
+        "trigger('candle', '1h')\ntarget, other = 0, 1\n",
+        "trigger('candle', '1h')\n",
+    ],
+)
+def test_defers_target_rules_to_core(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(source)
+    assert strategy_source(path) == source
+
+
+def test_invalid_file_stops_the_run_before_any_upload(server: CoreServer, tmp_path: Path) -> None:
+    good, bad = tmp_path / "a.py", tmp_path / "b.py"
+    good.write_text(BODY)
+    bad.write_text("target = 1")
+    with pytest.raises(LoadError, match="b.py must start with one trigger"):
+        load(api(server), [good, bad])
+    assert server.strategies == {}
