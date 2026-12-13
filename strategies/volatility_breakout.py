@@ -29,7 +29,8 @@ if len(candles) > window + 1:
     ]
     atr = sum(ranges, Decimal(0)) / window
     move = candles[-1].close - candles[-2].close
-    if position and len(candles) - state["entry"] >= hold:
+    entry = state.get("entry")
+    if position and isinstance(entry, int) and len(candles) - entry >= hold:
         target = 0
     if target == 0 and atr > 0 and abs(move) > MULTIPLE * atr:
         target = 1 if move > 0 else -1
