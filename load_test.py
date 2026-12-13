@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 
-from load import Api, LoadError, load, strategy_files
+from load import Api, LoadError, load, strategy_files, strategy_source
 
 
 class CoreServer(ThreadingHTTPServer):
@@ -102,13 +102,13 @@ def test_creates_then_skips_then_updates(
     if token is not None:
         monkeypatch.setenv("GLITCH_FEEDS_PROXY_TOKEN", token)
     source = tmp_path / "demo.py"
-    source.write_text("class Demo: ...\n")
+    source.write_text("trigger('candle', '1h')\ntarget = 0\n")
     load(api(server), [source])
     load(api(server), [source])
-    source.write_text("class Demo: pass\n")
+    source.write_text("trigger('candle', '1h')\ntarget = 1\n")
     load(api(server), [source])
     store = server.strategies
-    assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "class Demo: pass\n")]
+    assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "trigger('candle', '1h')\ntarget = 1\n")]
     assert server.proxy_tokens == [token] * 7
 
 
@@ -139,7 +139,7 @@ def test_rejects_invalid_proxy_token(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("status", [429, 451, 500])
 def test_stops_on_error_status(server: CoreServer, tmp_path: Path, status: int) -> None:
     server.status = status
-    (tmp_path / "demo.py").write_text("class Demo: ...\n")
+    (tmp_path / "demo.py").write_text("trigger('candle', '1h')\ntarget = 0\n")
     with pytest.raises(LoadError, match=f"HTTP {status}"):
         load(api(server), [tmp_path / "demo.py"])
 
@@ -153,3 +153,21 @@ def test_uploads_only_strategy_sources() -> None:
 def test_rejects_malformed_api_url(base: str) -> None:
     with pytest.raises(LoadError):
         Api(base)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "trigger('candle', '1h')",
+        "target = 1",
+        "def run(:",
+        "class Demo: pass",
+        "trigger('candle', '1h')\ntarget = 0\nif False: import os",
+        "def run(): pass\ndef run(): pass",
+    ],
+)
+def test_invalid_strategy_source(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(source)
+    with pytest.raises(LoadError):
+        strategy_source(path)

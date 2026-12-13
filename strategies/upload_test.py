@@ -1,28 +1,23 @@
+from __future__ import annotations
+
 from array import array
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from glitch.techniques._inputs import Batch
 
-from load import strategy_files
+from load import strategy_files, strategy_source
 
-from ._fixtures import walk
+from ._fixtures import strategy, walk
 
 FILES = strategy_files(Path(__file__).parent)
 
 
 @pytest.mark.parametrize("path", FILES, ids=[path.stem for path in FILES])
 def test_runs_as_uploaded_source(path: Path) -> None:
-    module = ModuleType("authored_strategy")
-    exec(compile(path.read_text(), "<strategy>", "exec"), module.__dict__)
-    classes = [
-        value
-        for value in module.__dict__.values()
-        if isinstance(value, type) and value.__module__ == module.__name__ and callable(getattr(value, "signal", None))
-    ]
-    assert len(classes) == 1, "the worker requires exactly one class with a signal method"
+    source = strategy_source(path)
+    assert "import " not in source
     rows = walk(10_000, seed=7)
-    result = classes[0]().signal(Batch(rows, ()), {})
+    result = strategy(path.stem)(Batch(rows, ()), {})
     assert type(result) is array and result.typecode == "b" and len(result) == len(rows)
     assert set(result) <= {-1, 0, 1}

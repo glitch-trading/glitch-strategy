@@ -1,10 +1,6 @@
-from __future__ import annotations
+from ._context import Decimal, Mapping, batch, params, trigger
 
-from array import array
-from collections.abc import Mapping
-from decimal import Decimal
-
-from glitch.techniques._inputs import Batch
+trigger("candle", "1h")
 
 DEFAULTS = {"fast": 12, "slow": 48}
 
@@ -22,25 +18,12 @@ def settings(params: Mapping[str, object] | None) -> dict[str, int]:
     return values
 
 
-class SmaCrossover:
-    def signal(self, batch: Batch, params: Mapping[str, object] | None, /) -> array[int]:
-        batch.validate_closes()
-        config = settings(params)
-        fast, slow = config["fast"], config["slow"]
-        closes = [candle.close for candle in batch.candles]
-        signals = array("b")
-        fast_sum = slow_sum = Decimal(0)
-        for index, close in enumerate(closes):
-            fast_sum += close
-            slow_sum += close
-            if index >= fast:
-                fast_sum -= closes[index - fast]
-            if index >= slow:
-                slow_sum -= closes[index - slow]
-            if index + 1 < slow:
-                signals.append(0)
-                continue
-            # Compare fast_sum / fast with slow_sum / slow without dividing.
-            difference = fast_sum * slow - slow_sum * fast
-            signals.append(1 if difference > 0 else -1 if difference < 0 else 0)
-        return signals
+config = settings(params)
+candles = batch.candles
+fast, slow = config["fast"], config["slow"]
+target = 0
+if len(candles) >= slow:
+    fast_sum = sum((bar.close for bar in candles[-fast:]), Decimal(0))
+    slow_sum = sum((bar.close for bar in candles[-slow:]), Decimal(0))
+    difference = fast_sum * slow - slow_sum * fast
+    target = 1 if difference > 0 else -1 if difference < 0 else 0

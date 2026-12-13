@@ -3,20 +3,21 @@ from collections.abc import Callable, Mapping
 import pytest
 from glitch.techniques._inputs import Batch
 
-from ._fixtures import walk
-from .momentum import Momentum
-from .rsi_reversion import RsiReversion
-from .sma_crossover import SmaCrossover
-from .volatility_breakout import VolatilityBreakout
+from ._fixtures import strategy, walk
+
+momentum = strategy("momentum")
+rsi_reversion = strategy("rsi_reversion")
+sma_crossover = strategy("sma_crossover")
+volatility_breakout = strategy("volatility_breakout")
 
 type Signal = Callable[[Batch, Mapping[str, object] | None], object]
 
 BATCH = Batch(walk(60, seed=5), ())
 STRATEGIES: list[tuple[Signal, str]] = [
-    (SmaCrossover().signal, "fast"),
-    (RsiReversion().signal, "period"),
-    (VolatilityBreakout().signal, "atr_hours"),
-    (Momentum().signal, "lookback_hours"),
+    (sma_crossover, "fast"),
+    (rsi_reversion, "period"),
+    (volatility_breakout, "atr_hours"),
+    (momentum, "lookback_hours"),
 ]
 
 
@@ -41,9 +42,9 @@ def test_rejects_non_positive_integer(signal: Signal, key: str, value: object) -
 @pytest.mark.parametrize(
     ("signal", "params"),
     [
-        (SmaCrossover().signal, {"fast": 48, "slow": 12}),
-        (RsiReversion().signal, {"oversold": 60}),
-        (RsiReversion().signal, {"overbought": 101}),
+        (sma_crossover, {"fast": 48, "slow": 12}),
+        (rsi_reversion, {"oversold": 60}),
+        (rsi_reversion, {"overbought": 101}),
     ],
 )
 def test_rejects_inconsistent_params(signal: Signal, params: dict[str, object]) -> None:

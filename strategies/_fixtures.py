@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from array import array
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from pathlib import Path
 from random import Random
 
 from glitch.techniques._inputs import Batch
 from glitch.techniques.lookahead import assert_causal
+
+from load import strategy_source
 
 HOUR_MS = 3_600_000
 
@@ -61,3 +65,32 @@ def check_causal(signal: Signal, rows: Sequence[Candle]) -> None:
         )
 
     assert_causal(lambda prefix: tuple(signal(Batch(prefix, ()))), rows, scale)
+
+
+def strategy(name: str) -> Callable[[Batch, Mapping[str, object] | None], array[int]]:
+    path = Path(__file__).with_name(name + ".py")
+    declaration, body = strategy_source(path).split("\n", 1)
+    assert declaration == 'trigger("candle", "1h")'
+    code = compile(body, path.name, "exec")
+
+    def evaluate(batch: Batch, params: Mapping[str, object] | None) -> array[int]:
+        signals = array("b")
+        state: dict[str, int] = {}
+        history = []
+        for bar in batch.candles:
+            history.append(bar)
+            scope: dict[str, object] = dict(
+                Decimal=Decimal,
+                Mapping=Mapping,
+                batch=Batch(history, ()),
+                params=params,
+                position=signals[-1] if signals else 0,
+                state=state,
+            )
+            exec(code, scope)
+            target = scope["target"]
+            assert type(target) is int and target in (-1, 0, 1)
+            signals.append(target)
+        return signals
+
+    return evaluate

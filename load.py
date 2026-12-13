@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import sys
@@ -26,6 +27,42 @@ def strategy_files(directory: Path) -> list[Path]:
     if not files:
         raise LoadError(f"no strategy files in {directory}")
     return files
+
+
+LOCAL_CONTEXT = {
+    "from ._context import Decimal, Mapping, batch, params, position, state, trigger",
+    "from ._context import Decimal, Mapping, batch, params, position, trigger",
+    "from ._context import Decimal, Mapping, batch, params, trigger",
+}
+
+
+def strategy_source(path: Path) -> str:
+    source = path.read_text(encoding="utf-8")
+    if len(source.encode()) > MAX_SOURCE_BYTES:
+        raise LoadError(f"{path.name} is over the {MAX_SOURCE_BYTES}-byte server limit")
+    header, _, body = source.partition("\n")
+    if header in LOCAL_CONTEXT:
+        source = body.lstrip("\n")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        raise LoadError(f"{path.name} line {exc.lineno}: {exc.msg}") from exc
+    if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
+        raise LoadError(f"{path.name} must use only the preloaded strategy context")
+    triggers = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "trigger"
+    ]
+    if len(triggers) != 1 or not isinstance(tree.body[0], ast.Expr) or tree.body[0].value is not triggers[0]:
+        raise LoadError(f"{path.name} must start with one trigger")
+    if not any(
+        isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "target" for target in node.targets)
+        for node in tree.body
+    ):
+        raise LoadError(f"{path.name} must assign target at the top level")
+    return source
 
 
 class Api:
@@ -78,9 +115,7 @@ def load(api: Api, files: list[Path]) -> None:
             raise LoadError(f"two dashboard strategies are named {entry['name']!r}; delete one, then rerun")
         existing[entry["name"]] = entry
     for path in files:
-        name, source = path.stem, path.read_text()
-        if len(source.encode()) > MAX_SOURCE_BYTES:
-            raise LoadError(f"{path.name} is over the {MAX_SOURCE_BYTES}-byte server limit")
+        name, source = path.stem, strategy_source(path)
         current = existing.get(name)
         if current is None:
             created = api.call("POST", "/api/strategies", {"name": name, "source": source})
