@@ -1,7 +1,24 @@
+import math as math
+from array import array as array
+from collections import deque as deque
 from collections.abc import Mapping as Mapping
+from collections.abc import Sequence
 from decimal import Decimal as Decimal
 
-from glitch.techniques._inputs import Batch
+from glitch.techniques._inputs import Batch as Batch
+from glitch.techniques._inputs import FundingEvent as FundingEvent
+
+class Candle:
+    start_ms: int
+    end_ms: int
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+
+class Funding:
+    time_ms: int
+    rate: Decimal
 
 class Event:
     time_ns: int
@@ -31,8 +48,8 @@ position: int
 state: dict[str, object]
 event: Event
 candle: Event
-candles: list[Event]
-history: list[Event]
+candles: Sequence[Event]
+history: Sequence[Event]
 i: int
 long: bool
 short: bool
