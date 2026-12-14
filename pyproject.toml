@@ -17,7 +17,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
-glitch = { git = "https://github.com/glitch-trading/glitch-core", subdirectory = "python", branch = "main" }
+glitch = { git = "https://github.com/glitch-trading/glitch-core", subdirectory = "python", rev = "f63048a99e5c558431ba2e73e12ae229ba2c25a9" }
 
 [tool.pytest.ini_options]
 testpaths = ["strategies", "load_test.py"]

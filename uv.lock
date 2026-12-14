@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.15"
 
 [[package]]
@@ -14,7 +14,7 @@ wheels = [
 [[package]]
 name = "glitch"
 version = "0.1.0"
-source = { git = "https://github.com/glitch-trading/glitch-core?subdirectory=python&branch=main#dcf916664217d27d1102581225c9b30dc7c1c269" }
+source = { git = "https://github.com/glitch-trading/glitch-core?subdirectory=python&rev=f63048a99e5c558431ba2e73e12ae229ba2c25a9#f63048a99e5c558431ba2e73e12ae229ba2c25a9" }
 
 [[package]]
 name = "glitch-strategy"
@@ -33,7 +33,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "glitch", git = "https://github.com/glitch-trading/glitch-core?subdirectory=python&branch=main" },
+    { name = "glitch", git = "https://github.com/glitch-trading/glitch-core?subdirectory=python&rev=f63048a99e5c558431ba2e73e12ae229ba2c25a9" },
     { name = "mypy", specifier = "==1.18.1" },
     { name = "pytest", specifier = "==9.0.3" },
     { name = "ruff", specifier = "==0.13.0" },
