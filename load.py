@@ -42,7 +42,8 @@ def without_context_import(source: str, tree: ast.Module) -> str:
     last_line = first.end_lineno
     if last_line is None or (len(tree.body) > 1 and tree.body[1].lineno <= last_line):
         return source
-    return "".join(source.splitlines(keepends=True)[last_line:]).lstrip("\n")
+    lines = source.splitlines(keepends=True)
+    return "".join(lines[: first.lineno - 1]) + "".join(lines[last_line:]).lstrip("\n")
 
 
 def is_call(node: ast.AST, name: str) -> bool:

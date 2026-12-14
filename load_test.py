@@ -209,6 +209,28 @@ def test_strips_the_local_context_import(tmp_path: Path, header: str) -> None:
     assert strategy_source(path) == BODY
 
 
+def test_load_preserves_source_before_and_after_editor_import(
+    server: CoreServer, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "demo.py"
+    prefix = "# Paper example\n"
+    declarations = (
+        "trigger('candle', '1h')\nrisk('max_hold', 24)\ngroup_id = 'pair'\nleg_ids = ('spot', 'hedge')\ntarget = 0\n"
+    )
+    path.write_text(f"{prefix}from ._context import (\n    trigger,\n    risk,\n)\n\n{declarations}")
+
+    load(api(server), [path])
+    load(api(server), [path])
+
+    [(strategy_id, entry)] = server.strategies.items()
+    assert entry["source"] == prefix + declarations
+    assert entry["version"] == "v1" * 32
+    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
+        ["created", "demo", strategy_id, "v1" * 6],
+        ["skipped", "demo", strategy_id, "v1" * 6, "unchanged"],
+    ]
+
+
 @pytest.mark.parametrize(
     "source",
     [
