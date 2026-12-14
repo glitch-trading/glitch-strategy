@@ -1,10 +1,25 @@
 from array import array
+from collections.abc import Mapping
 from decimal import Decimal
 
 import pytest
 from glitch.techniques._inputs import Batch
 
-from ._fixtures import Event, candles, check_causal, run_source, walk
+from ._fixtures import Event, candles, check_causal, run_source, strategy, walk
+
+
+@pytest.mark.parametrize(
+    ("name", "params", "seed"),
+    [
+        pytest.param("sma_crossover", {}, 1, id="sma-crossover"),
+        pytest.param("rsi_reversion", None, 2, id="rsi-reversion"),
+        pytest.param("volatility_breakout", {}, 3, id="volatility-breakout"),
+        pytest.param("momentum", {}, 4, id="momentum"),
+    ],
+)
+def test_no_lookahead(name: str, params: Mapping[str, object] | None, seed: int) -> None:
+    evaluate = strategy(name)
+    check_causal(lambda batch: evaluate(batch, params), walk(200, seed=seed))
 
 
 def test_causal_check_catches_a_peek_at_the_next_close() -> None:
