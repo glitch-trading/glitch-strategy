@@ -63,17 +63,21 @@ def check_declarations(path: Path, tree: ast.Module) -> None:
 
 def strategy_source(path: Path) -> str:
     source = path.read_text(encoding="utf-8")
-    if len(source.encode()) > MAX_SOURCE_BYTES:
-        raise LoadError(f"{path.name} is over the {MAX_SOURCE_BYTES}-byte server limit")
     try:
-        source = without_context_import(source, ast.parse(source))
         tree = ast.parse(source)
+        payload = without_context_import(source, tree)
+        if len(payload.encode("utf-8")) > MAX_SOURCE_BYTES:
+            raise LoadError(
+                f"{path.name} is over the {MAX_SOURCE_BYTES}-byte server limit; shorten the strategy source"
+            )
+        if payload != source:
+            tree = ast.parse(payload)
     except SyntaxError as exc:
         raise LoadError(f"{path.name} line {exc.lineno}: {exc.msg}") from exc
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise LoadError(f"{path.name} must use only the preloaded strategy context")
     check_declarations(path, tree)
-    return source
+    return payload
 
 
 class Api:
