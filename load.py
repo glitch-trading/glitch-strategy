@@ -150,9 +150,18 @@ def main() -> None:
         default="http://127.0.0.1:8080",
         help="feeds server base URL (set GLITCH_FEEDS_PROXY_TOKEN in the environment when required)",
     )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="validate strategy sources locally without contacting the API"
+    )
     args = parser.parse_args()
     try:
-        load(Api(args.api), strategy_files(STRATEGY_DIR))
+        files = strategy_files(STRATEGY_DIR)
+        if args.dry_run:
+            for path in files:
+                strategy_source(path)
+            print(f"Validated strategy sources locally ({len(files)} checked).")
+            return
+        load(Api(args.api), files)
     except LoadError as failure:
         sys.exit(f"load.py: {failure}")
 

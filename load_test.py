@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 import threading
 import urllib.request
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+import load as loader
 from load import CONTEXT_NAMES, Api, LoadError, load, strategy_files, strategy_source
 
 
@@ -189,6 +191,31 @@ def test_invalid_strategy_source(tmp_path: Path, source: str, message: str) -> N
 
 
 BODY = "trigger('candle', '1h')\ntarget = 0\n"
+
+
+@pytest.fixture
+def dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["load.py", "--dry-run", "--api", "unused"])
+    return tmp_path
+
+
+def test_dry_run_checks_sources_without_configuring_api(dry_run: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (dry_run / "demo.py").write_text(f"from ._context import trigger\n\n{BODY}")
+
+    loader.main()
+
+    assert capsys.readouterr().out == "Validated strategy sources locally (1 checked).\n"
+
+
+def test_dry_run_rejects_invalid_source(dry_run: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (dry_run / "a.py").write_text(BODY)
+    (dry_run / "b.py").write_text("target = 0\n")
+
+    with pytest.raises(SystemExit, match=r"b\.py must start with one trigger"):
+        loader.main()
+
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize(
