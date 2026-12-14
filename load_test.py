@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import threading
 import urllib.request
@@ -11,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from load import Api, LoadError, load, strategy_files
+from load import CONTEXT_NAMES, Api, LoadError, load, strategy_files, strategy_source
 
 
 class CoreServer(ThreadingHTTPServer):
@@ -102,13 +103,13 @@ def test_creates_then_skips_then_updates(
     if token is not None:
         monkeypatch.setenv("GLITCH_FEEDS_PROXY_TOKEN", token)
     source = tmp_path / "demo.py"
-    source.write_text("class Demo: ...\n")
+    source.write_text("trigger('candle', '1h')\ntarget = 0\n")
     load(api(server), [source])
     load(api(server), [source])
-    source.write_text("class Demo: pass\n")
+    source.write_text("trigger('candle', '1h')\ntarget = 1\n")
     load(api(server), [source])
     store = server.strategies
-    assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "class Demo: pass\n")]
+    assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "trigger('candle', '1h')\ntarget = 1\n")]
     assert server.proxy_tokens == [token] * 7
 
 
@@ -139,7 +140,7 @@ def test_rejects_invalid_proxy_token(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("status", [429, 451, 500])
 def test_stops_on_error_status(server: CoreServer, tmp_path: Path, status: int) -> None:
     server.status = status
-    (tmp_path / "demo.py").write_text("class Demo: ...\n")
+    (tmp_path / "demo.py").write_text("trigger('candle', '1h')\ntarget = 0\n")
     with pytest.raises(LoadError, match=f"HTTP {status}"):
         load(api(server), [tmp_path / "demo.py"])
 
@@ -153,3 +154,94 @@ def test_uploads_only_strategy_sources() -> None:
 def test_rejects_malformed_api_url(base: str) -> None:
     with pytest.raises(LoadError):
         Api(base)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("target = 1", "must start with one trigger"),
+        ("target = 1\ntrigger('candle', '1h')", "must start with one trigger"),
+        ("x = 1\ntrigger('candle', '1h')\ntarget = 0", "must start with one trigger"),
+        ("trigger('candle', '1h')\ntrigger('candle', '1h')\ntarget = 0", "one trigger followed by optional risk"),
+        ("trigger('candle', '1h')\ntarget = 0\nrisk('max_hold', 1)", "one trigger followed by optional risk"),
+        ("trigger('candle', '1h')\nrisk('max_hold', 1)\ntrigger('candle', '1h')", "one trigger followed by optional"),
+        ("def run(:", "demo.py line 1"),
+        ("class Demo: pass", "must start with one trigger"),
+        ("trigger('candle', '1h')\ntarget = 0\nif False: import os", "preloaded strategy context"),
+        ("import os\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from . import x\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger\nfrom os import path\ntrigger('candle', '1h')", "preloaded strategy context"),
+        ("from _context import trigger\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from .._context import trigger\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigr\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger as t\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import *\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("trigger('candle', '1h')\nfrom ._context import state\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger; trigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("x" * 9000, "byte server limit"),
+    ],
+)
+def test_invalid_strategy_source(tmp_path: Path, source: str, message: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(source)
+    with pytest.raises(LoadError, match=message):
+        strategy_source(path)
+
+
+BODY = "trigger('candle', '1h')\ntarget = 0\n"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from ._context import Decimal, Mapping, batch, params, position, state, trigger",
+        "from ._context import Decimal, Mapping, batch, params, position, trigger",
+        "from ._context import Decimal, Mapping, batch, params, trigger",
+        "from ._context import trigger, params, Decimal",
+        "from ._context import trigger ",
+        "from ._context import (\n    Decimal,\n    trigger,\n)",
+        "from ._context import trigger, risk",
+    ],
+)
+def test_strips_the_local_context_import(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(f"{header}\n\n{BODY}")
+    assert strategy_source(path) == BODY
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        BODY,
+        "trigger('candle', '1h')\nrisk('stop_loss', 5)\nrisk('max_hold', 24)\ntarget = 0\n",
+        "trigger('candle', '1h')\ntarget: int = 0\n",
+        "trigger('candle', '1h')\ntarget, other = 0, 1\n",
+        "trigger('candle', '1h')\n",
+    ],
+)
+def test_defers_target_rules_to_core(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "demo.py"
+    path.write_text(source)
+    assert strategy_source(path) == source
+
+
+def test_invalid_file_stops_the_run_before_any_upload(server: CoreServer, tmp_path: Path) -> None:
+    good, bad = tmp_path / "a.py", tmp_path / "b.py"
+    good.write_text(BODY)
+    bad.write_text("target = 1")
+    with pytest.raises(LoadError, match="b.py must start with one trigger"):
+        load(api(server), [good, bad])
+    assert server.strategies == {}
+
+
+def test_every_injected_context_name_is_typed_in_the_stub() -> None:
+    stub = ast.parse((Path(__file__).parent / "strategies" / "_context.pyi").read_text())
+    typed: set[str] = set()
+    for node in stub.body:
+        if isinstance(node, ast.ImportFrom | ast.Import):
+            typed.update((alias.asname or alias.name) for alias in node.names)
+        elif isinstance(node, ast.ClassDef | ast.FunctionDef):
+            typed.add(node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            typed.add(node.target.id)
+    assert CONTEXT_NAMES <= typed

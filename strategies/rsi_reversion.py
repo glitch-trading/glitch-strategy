@@ -1,10 +1,6 @@
-from __future__ import annotations
+from ._context import Decimal, Mapping, batch, params, position, trigger
 
-from array import array
-from collections.abc import Mapping
-from decimal import Decimal
-
-from glitch.techniques._inputs import Batch
+trigger("candle", "1h")
 
 DEFAULTS = {"period": 14, "oversold": 30, "overbought": 70}
 MIDLINE = Decimal(50)
@@ -29,26 +25,18 @@ def rsi(gains: Decimal, losses: Decimal) -> Decimal:
     return 100 * gains / (gains + losses)
 
 
-class RsiReversion:
-    def signal(self, batch: Batch, params: Mapping[str, object] | None, /) -> array[int]:
-        batch.validate_closes()
-        config = settings(params)
-        period = config["period"]
-        closes = [candle.close for candle in batch.candles]
-        signals = array("b")
-        position = 0
-        for index in range(len(closes)):
-            if index < period:
-                signals.append(0)
-                continue
-            changes = [closes[i] - closes[i - 1] for i in range(index - period + 1, index + 1)]
-            value = rsi(sum((c for c in changes if c > 0), Decimal(0)), -sum((c for c in changes if c < 0), Decimal(0)))
-            if (position > 0 and value >= MIDLINE) or (position < 0 and value <= MIDLINE):
-                position = 0
-            if position == 0:
-                if value < config["oversold"]:
-                    position = 1
-                elif value > config["overbought"]:
-                    position = -1
-            signals.append(position)
-        return signals
+config = settings(params)
+candles = batch.candles
+period = config["period"]
+target = position
+if len(candles) > period:
+    closes = [bar.close for bar in candles[-period - 1 :]]
+    changes = [b - a for a, b in zip(closes, closes[1:], strict=False)]
+    value = rsi(sum((c for c in changes if c > 0), Decimal(0)), -sum((c for c in changes if c < 0), Decimal(0)))
+    if (position > 0 and value >= MIDLINE) or (position < 0 and value <= MIDLINE):
+        target = 0
+    if target == 0:
+        if value < config["oversold"]:
+            target = 1
+        elif value > config["overbought"]:
+            target = -1
