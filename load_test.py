@@ -6,6 +6,7 @@ import sys
 import threading
 import urllib.request
 from collections.abc import Iterator
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -14,7 +15,7 @@ from typing import Any, cast
 import pytest
 
 import load as loader
-from load import CONTEXT_NAMES, Api, LoadError, load, strategy_files, strategy_source
+from load import CONTEXT_NAMES, MAX_SOURCE_BYTES, Api, LoadError, load, strategy_files, strategy_source
 
 
 class CoreServer(ThreadingHTTPServer):
@@ -66,7 +67,8 @@ class FakeCore(BaseHTTPRequestHandler):
         body = self.write()
         if body is not None:
             store = self.core.strategies
-            entry = {"id": f"strategy-{len(store)}", "version": "v1" * 32, "read_only": False, **body}
+            entry = {"id": f"strategy-{len(store)}", "read_only": False, **body}
+            entry["version"] = sha256(body["source"].encode("utf-8")).hexdigest()
             store[entry["id"]] = entry
             self.reply(201, entry)
 
@@ -74,7 +76,7 @@ class FakeCore(BaseHTTPRequestHandler):
         body = self.write()
         if body is not None:
             entry = self.core.strategies[self.path.rsplit("/", 1)[1]]
-            entry.update(source=body["source"], version="v2" * 32)
+            entry.update(source=body["source"], version=sha256(body["source"].encode("utf-8")).hexdigest())
             self.reply(200, entry)
 
     def log_message(self, format: str, *args: object) -> None:
@@ -112,6 +114,7 @@ def test_creates_then_skips_then_updates(
     load(api(server), [source])
     store = server.strategies
     assert [(s["name"], s["source"]) for s in store.values()] == [("demo", "trigger('candle', '1h')\ntarget = 1\n")]
+    assert store["strategy-0"]["version"] == sha256(b"trigger('candle', '1h')\ntarget = 1\n").hexdigest()
     assert server.proxy_tokens == [token] * 7
 
 
@@ -193,6 +196,19 @@ def test_invalid_strategy_source(tmp_path: Path, source: str, message: str) -> N
 BODY = "trigger('candle', '1h')\ntarget = 0\n"
 
 
+def test_source_limit_applies_to_the_upload_payload(tmp_path: Path) -> None:
+    path = tmp_path / "demo.py"
+    prefix = BODY + "# é "
+    payload = prefix + "x" * (MAX_SOURCE_BYTES - len(prefix.encode("utf-8")))
+    editor_import = "from ._context import trigger\n\n"
+    path.write_text(editor_import + payload, encoding="utf-8")
+    assert strategy_source(path) == payload
+
+    path.write_text(editor_import + payload + "é", encoding="utf-8")
+    with pytest.raises(LoadError, match=r"demo\.py.*shorten the strategy source"):
+        strategy_source(path)
+
+
 @pytest.fixture
 def dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path)
@@ -240,7 +256,7 @@ def test_load_preserves_source_before_and_after_editor_import(
     server: CoreServer, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "demo.py"
-    prefix = "# Paper example\n"
+    prefix = "# Paper example · synthetic prices\n"
     declarations = (
         "trigger('candle', '1h')\nrisk('max_hold', 24)\ngroup_id = 'pair'\nleg_ids = ('spot', 'hedge')\ntarget = 0\n"
     )
@@ -251,10 +267,11 @@ def test_load_preserves_source_before_and_after_editor_import(
 
     [(strategy_id, entry)] = server.strategies.items()
     assert entry["source"] == prefix + declarations
-    assert entry["version"] == "v1" * 32
+    expected_version = sha256((prefix + declarations).encode("utf-8")).hexdigest()
+    assert entry["version"] == expected_version
     assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["created", "demo", strategy_id, "v1" * 6],
-        ["skipped", "demo", strategy_id, "v1" * 6, "unchanged"],
+        ["created", "demo", strategy_id, expected_version[:12]],
+        ["skipped", "demo", strategy_id, expected_version[:12], "unchanged"],
     ]
 
 
