@@ -14,6 +14,10 @@ from urllib.parse import urlsplit
 STRATEGY_DIR = Path(__file__).resolve().parent / "strategies"
 MAX_SOURCE_BYTES = 8 * 1024
 TIMEOUT_SECONDS = 15
+CONTEXT_NAMES = frozenset(
+    "array Decimal deque math Batch Candle Funding FundingEvent Mapping batch params event candle history candles "
+    "i state position long short trigger risk".split()
+)
 
 
 class LoadError(RuntimeError):
@@ -32,6 +36,8 @@ def strategy_files(directory: Path) -> list[Path]:
 def without_context_import(source: str, tree: ast.Module) -> str:
     first = tree.body[0] if tree.body else None
     if not (isinstance(first, ast.ImportFrom) and first.level == 1 and first.module == "_context"):
+        return source
+    if any(alias.asname is not None or alias.name not in CONTEXT_NAMES for alias in first.names):
         return source
     last_line = first.end_lineno
     if last_line is None or (len(tree.body) > 1 and tree.body[1].lineno <= last_line):

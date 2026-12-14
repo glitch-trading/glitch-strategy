@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import threading
 import urllib.request
@@ -11,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from load import Api, LoadError, load, strategy_files, strategy_source
+from load import CONTEXT_NAMES, Api, LoadError, load, strategy_files, strategy_source
 
 
 class CoreServer(ThreadingHTTPServer):
@@ -170,6 +171,11 @@ def test_rejects_malformed_api_url(base: str) -> None:
         ("import os\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
         ("from . import x\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
         ("from ._context import trigger\nfrom os import path\ntrigger('candle', '1h')", "preloaded strategy context"),
+        ("from _context import trigger\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from .._context import trigger\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigr\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import trigger as t\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
+        ("from ._context import *\ntrigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
         ("trigger('candle', '1h')\nfrom ._context import state\ntarget = 0", "preloaded strategy context"),
         ("from ._context import trigger; trigger('candle', '1h')\ntarget = 0", "preloaded strategy context"),
         ("x" * 9000, "byte server limit"),
@@ -226,3 +232,16 @@ def test_invalid_file_stops_the_run_before_any_upload(server: CoreServer, tmp_pa
     with pytest.raises(LoadError, match="b.py must start with one trigger"):
         load(api(server), [good, bad])
     assert server.strategies == {}
+
+
+def test_every_injected_context_name_is_typed_in_the_stub() -> None:
+    stub = ast.parse((Path(__file__).parent / "strategies" / "_context.pyi").read_text())
+    typed: set[str] = set()
+    for node in stub.body:
+        if isinstance(node, ast.ImportFrom | ast.Import):
+            typed.update((alias.asname or alias.name) for alias in node.names)
+        elif isinstance(node, ast.ClassDef | ast.FunctionDef):
+            typed.add(node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            typed.add(node.target.id)
+    assert CONTEXT_NAMES <= typed
