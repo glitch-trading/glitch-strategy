@@ -170,6 +170,14 @@ def test_replica_runs_valid_source() -> None:
     assert list(run_source(VALID)(Batch(walk(3, seed=1), ()), {})) == [0, 0, 0]
 
 
+def test_hourly_archive_uses_one_hour_candles_and_whole_hour_intervals() -> None:
+    assert run("target = 1 if event.end_ms - event.start_ms == 3600000 else -1") == [1, 1, 1]
+    assert run("target = 1", "trigger('interval', '3600000')\n") == [1, 1, 1]
+    assert run("target = 1", "trigger('interval', '7200000')\n") == [0, 1, 1]
+    with pytest.raises(ValueError, match="hourly boundaries"):
+        run("target = 1", "trigger('interval', '1800000')\n")
+
+
 def test_replica_passes_events_with_kind_detail_and_price() -> None:
     source = (
         "trigger('trade', 'buy')\n"
